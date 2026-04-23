@@ -1,0 +1,29 @@
+version: "2"
+
+linters:
+  enable:
+    - govet
+    - errcheck
+    - staticcheck
+    - unused
+    - gosimple
+    - ineffassign
+    - typecheck
+  disable:
+    - depguard
+
+linters-settings:
+  errcheck:
+    ignore-return-error: false
+    check-blank: false
+
+issues:
+  exclude-rules:
+    - linters: [errcheck]
+      text: "rows.Close"
+    - linters: [errcheck]
+      text: "rows.Scan"
+    - linters: [errcheck]
+      text: "remote.Run"
+    - linters: [errcheck]
+      text: "session.Close"

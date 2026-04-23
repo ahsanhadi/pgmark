@@ -51,9 +51,9 @@ func EnsureInstalled() error {
 	return nil
 }
 
-// BinaryPath returns the path to the HammerDB binary
+// BinaryPath returns the path to the HammerDB CLI binary (headless, no Tcl/Tk required)
 func BinaryPath() string {
-	return filepath.Join(resolveInstallDir(), fmt.Sprintf("HammerDB-%s", Version), "hammerdb")
+	return filepath.Join(resolveInstallDir(), fmt.Sprintf("HammerDB-%s", Version), "hammerdbcli")
 }
 
 func isInstalled() bool {

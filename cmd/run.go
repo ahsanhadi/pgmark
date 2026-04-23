@@ -16,11 +16,17 @@ var (
 	scale       int
 	duration    string
 	concurrency int
+	engine      string
+	installDir  string
 	pgHost      string
 	pgPort      int
 	pgUser      string
 	pgPassword  string
 	pgDatabase  string
+	sshHost     string
+	sshPort     int
+	sshUser     string
+	sshPassword string
 )
 
 var runCmd = &cobra.Command{
@@ -58,21 +64,42 @@ var runCmd = &cobra.Command{
 			concurrency = 16
 		}
 
+		// SSH defaults to same host/user as PostgreSQL if not specified
+		if sshHost == "" {
+			sshHost = pgHost
+		}
+		if sshUser == "" {
+			sshUser = pgUser
+		}
+		if sshPassword == "" {
+			sshPassword = pgPassword
+		}
+		if sshPort == 0 {
+			sshPort = 22
+		}
+
 		cfg := hammerdb.Config{
 			Benchmark:   benchmark,
 			Scale:       scale,
 			Duration:    duration,
 			Concurrency: concurrency,
+			Engine:      engine,
+			InstallDir:  installDir,
 			PGHost:      pgHost,
 			PGPort:      pgPort,
 			PGUser:      pgUser,
 			PGPassword:  pgPassword,
 			PGDatabase:  pgDatabase,
+			SSHHost:     sshHost,
+			SSHPort:     sshPort,
+			SSHUser:     sshUser,
+			SSHPassword: sshPassword,
 		}
 
 		fmt.Printf("\n pgmark — PostgreSQL Benchmark\n")
 		fmt.Printf(" ─────────────────────────────────\n")
 		fmt.Printf(" Benchmark  : %s\n", benchmark)
+		fmt.Printf(" Engine     : %s\n", engine)
 		fmt.Printf(" Scale      : %d\n", scale)
 		fmt.Printf(" Concurrency: %d virtual users\n", concurrency)
 		fmt.Printf(" Duration   : %s\n", duration)
@@ -127,6 +154,8 @@ func init() {
 	rootCmd.AddCommand(runCmd)
 
 	runCmd.Flags().StringVarP(&benchmark, "benchmark", "b", "", "benchmark type: tpc-c or tpc-h (default: tpc-c)")
+	runCmd.Flags().StringVarP(&engine, "engine", "e", "auto", "benchmark engine: auto, hammerdb, pgbench (default: auto)")
+	runCmd.Flags().StringVar(&installDir, "install-dir", "", "directory to install HammerDB on the remote server (default: ~/.pgmark/hammerdb)")
 	runCmd.Flags().IntVarP(&scale, "scale", "s", 0, "scale factor — 1 scale = ~100MB (default: 10)")
 	runCmd.Flags().StringVarP(&duration, "duration", "d", "", "benchmark duration e.g. 5m, 30m, 1h (default: 5m)")
 	runCmd.Flags().IntVarP(&concurrency, "concurrency", "c", 0, "number of virtual users (default: 16)")
@@ -135,4 +164,8 @@ func init() {
 	runCmd.Flags().StringVar(&pgUser, "pg-user", "postgres", "PostgreSQL user")
 	runCmd.Flags().StringVar(&pgPassword, "pg-password", "", "PostgreSQL password")
 	runCmd.Flags().StringVar(&pgDatabase, "pg-database", "pgmark", "PostgreSQL database")
+	runCmd.Flags().StringVar(&sshHost, "ssh-host", "", "SSH host for running HammerDB (defaults to pg-host)")
+	runCmd.Flags().IntVar(&sshPort, "ssh-port", 22, "SSH port (default: 22)")
+	runCmd.Flags().StringVar(&sshUser, "ssh-user", "", "SSH user (defaults to pg-user)")
+	runCmd.Flags().StringVar(&sshPassword, "ssh-password", "", "SSH password (defaults to pg-password)")
 }

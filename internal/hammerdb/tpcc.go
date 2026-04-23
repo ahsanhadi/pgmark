@@ -3,8 +3,6 @@ package hammerdb
 import (
 	"bytes"
 	"fmt"
-	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -44,7 +42,7 @@ puts "TOTAL_TPM=$tpm"
 puts "PGMARK_RESULTS_END"
 `
 
-// Run executes a TPC-C benchmark via HammerDB CLI
+// Run executes a TPC-C or TPC-H benchmark using the configured engine
 func Run(cfg Config) (*Result, error) {
 	switch strings.ToLower(cfg.Benchmark) {
 	case "tpc-c", "tpcc":
@@ -57,12 +55,62 @@ func Run(cfg Config) (*Result, error) {
 }
 
 func runTPCC(cfg Config) (*Result, error) {
+	// connect to remote server via SSH
+	remoteCfg := RemoteConfig{
+		Host:       cfg.SSHHost,
+		Port:       cfg.SSHPort,
+		User:       cfg.SSHUser,
+		Password:   cfg.SSHPassword,
+		InstallDir: cfg.InstallDir,
+	}
+
+	remote, err := NewRemoteClient(remoteCfg)
+	if err != nil {
+		return nil, fmt.Errorf("cannot connect to server via SSH: %w\nTip: ensure SSH is enabled on %s and the SSH user has access", err, cfg.SSHHost)
+	}
+	defer remote.Close()
+
+	// resolve engine
+	engine := resolveEngine(cfg.Engine, remote)
+	fmt.Printf("  Engine      : %s\n", engine)
+
+	switch engine {
+	case EnginePgbench:
+		return RunPgbench(cfg, remote)
+	case EngineHammerDB:
+		return runTPCCHammerDB(cfg, remote)
+	default:
+		return nil, fmt.Errorf("unsupported engine: %s", engine)
+	}
+}
+
+// resolveEngine determines which engine to use based on user preference and server arch
+func resolveEngine(requested string, remote *RemoteClient) string {
+	switch strings.ToLower(requested) {
+	case EngineHammerDB:
+		if IsARM64(remote) {
+			fmt.Println("  ⚠ HammerDB requested but server is ARM64 — HammerDB has no ARM64 binary, falling back to pgbench")
+			return EnginePgbench
+		}
+		return EngineHammerDB
+	case EnginePgbench:
+		return EnginePgbench
+	default:
+		// auto: use HammerDB on x86_64, pgbench on ARM64
+		if IsARM64(remote) {
+			fmt.Println("  ℹ ARM64 server detected — using pgbench (use --engine hammerdb to override, requires x86_64)")
+			return EnginePgbench
+		}
+		return EngineHammerDB
+	}
+}
+
+func runTPCCHammerDB(cfg Config, remote *RemoteClient) (*Result, error) {
 	durationSeconds, err := parseDuration(cfg.Duration)
 	if err != nil {
 		return nil, fmt.Errorf("invalid duration %q: %w", cfg.Duration, err)
 	}
 
-	// generate TCL script
 	script, err := renderScript(tpccScript, map[string]interface{}{
 		"PGHost":          cfg.PGHost,
 		"PGPort":          cfg.PGPort,
@@ -77,26 +125,22 @@ func runTPCC(cfg Config) (*Result, error) {
 		return nil, err
 	}
 
-	// write script to temp file
-	scriptFile, err := os.CreateTemp("", "pgmark-tpcc-*.tcl")
-	if err != nil {
+	if err := EnsureInstalledRemote(remote); err != nil {
 		return nil, err
 	}
-	defer os.Remove(scriptFile.Name())
 
-	if _, err := scriptFile.WriteString(script); err != nil {
-		return nil, err
+	// write TCL script to remote server
+	if _, err := remote.Run(fmt.Sprintf("cat > /tmp/pgmark-tpcc.tcl << 'PGMARKEOF'\n%s\nPGMARKEOF", script)); err != nil {
+		return nil, fmt.Errorf("failed to write script to remote server: %w", err)
 	}
-	scriptFile.Close()
 
-	// execute via HammerDB CLI
-	output, err := runHammerDB(scriptFile.Name())
+	hammerDir := remote.RemoteBinaryDir()
+	output, err := remote.Run(fmt.Sprintf("cd %s && ./hammerdbcli tcl auto /tmp/pgmark-tpcc.tcl 2>&1", hammerDir))
 	if err != nil {
 		return nil, fmt.Errorf("HammerDB execution failed: %w", err)
 	}
 
-	result := parseTPCCResults(output, cfg)
-	return result, nil
+	return parseTPCCResults(output, cfg), nil
 }
 
 // parseTPCCResults extracts TPS metrics from HammerDB output
@@ -106,10 +150,9 @@ func parseTPCCResults(output string, cfg Config) *Result {
 		Config:          cfg,
 		HammerDBVersion: Version,
 		RawOutput:       output,
-		// defaults if parsing fails
-		LatencyP50: "N/A",
-		LatencyP95: "N/A",
-		LatencyP99: "N/A",
+		LatencyP50:      "N/A",
+		LatencyP95:      "N/A",
+		LatencyP99:      "N/A",
 	}
 
 	// extract TPM and convert to TPS
@@ -117,11 +160,11 @@ func parseTPCCResults(output string, cfg Config) *Result {
 	if m := tpmRe.FindStringSubmatch(output); len(m) > 1 {
 		if tpm, err := strconv.ParseFloat(m[1], 64); err == nil {
 			result.TPSPeak = tpm / 60
-			result.TPSSustained = result.TPSPeak * 0.85 // conservative sustained estimate
+			result.TPSSustained = result.TPSPeak * 0.85
 		}
 	}
 
-	// also try to parse inline NOPM/TPM lines HammerDB prints during run
+	// also parse inline NOPM lines HammerDB prints during run
 	nopmRe := regexp.MustCompile(`(\d+) NOPM`)
 	matches := nopmRe.FindAllStringSubmatch(output, -1)
 	if len(matches) > 0 {
@@ -152,26 +195,6 @@ func renderScript(tmplStr string, data map[string]interface{}) (string, error) {
 		return "", err
 	}
 	return buf.String(), nil
-}
-
-func runHammerDB(scriptPath string) (string, error) {
-	binary := BinaryPath()
-	cmd := exec.Command(binary, "auto", scriptPath)
-
-	var out bytes.Buffer
-	var stderr bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &stderr
-
-	// stream output to terminal in real time too
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%w\nstderr: %s", err, stderr.String())
-	}
-
-	return out.String(), nil
 }
 
 // parseDuration converts a human duration string to seconds

@@ -11,10 +11,10 @@ import (
 )
 
 const (
-	Version     = "4.11"
-	InstallDir  = "/opt/pgmark/hammerdb"
-	LinuxURL    = "https://github.com/TPC-Council/HammerDB/releases/download/v4.11/HammerDB-4.11-Linux.tar.gz"
-	MacURL      = "https://github.com/TPC-Council/HammerDB/releases/download/v4.11/HammerDB-4.11-Linux.tar.gz"
+	Version    = "4.11"
+	InstallDir = "/opt/pgmark/hammerdb"
+	LinuxURL   = "https://github.com/TPC-Council/HammerDB/releases/download/v4.11/HammerDB-4.11-Linux.tar.gz"
+	MacURL     = "https://github.com/TPC-Council/HammerDB/releases/download/v4.11/HammerDB-4.11-Linux.tar.gz"
 )
 
 // EnsureInstalled checks if HammerDB is installed and installs it silently if not
@@ -51,9 +51,9 @@ func EnsureInstalled() error {
 	return nil
 }
 
-// BinaryPath returns the path to the HammerDB binary
+// BinaryPath returns the path to the HammerDB CLI binary (headless, no Tcl/Tk required)
 func BinaryPath() string {
-	return filepath.Join(resolveInstallDir(), fmt.Sprintf("HammerDB-%s", Version), "hammerdb")
+	return filepath.Join(resolveInstallDir(), fmt.Sprintf("HammerDB-%s", Version), "hammerdbcli")
 }
 
 func isInstalled() bool {

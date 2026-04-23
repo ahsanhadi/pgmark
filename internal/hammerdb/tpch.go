@@ -1,10 +1,7 @@
 package hammerdb
 
 import (
-	"bytes"
 	"fmt"
-	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 )
@@ -39,6 +36,35 @@ puts "PGMARK_RESULTS_END"
 `
 
 func runTPCH(cfg Config) (*Result, error) {
+	remoteCfg := RemoteConfig{
+		Host:       cfg.SSHHost,
+		Port:       cfg.SSHPort,
+		User:       cfg.SSHUser,
+		Password:   cfg.SSHPassword,
+		InstallDir: cfg.InstallDir,
+	}
+
+	remote, err := NewRemoteClient(remoteCfg)
+	if err != nil {
+		return nil, fmt.Errorf("cannot connect to server via SSH: %w", err)
+	}
+	defer remote.Close()
+
+	engine := resolveEngine(cfg.Engine, remote)
+	fmt.Printf("  Engine      : %s\n", engine)
+
+	switch engine {
+	case EnginePgbench:
+		// pgbench does not support TPC-H — inform user
+		return nil, fmt.Errorf("pgbench does not support TPC-H\nTPC-H requires HammerDB (x86_64 server) — use --engine hammerdb or run on an x86_64 server")
+	case EngineHammerDB:
+		return runTPCHHammerDB(cfg, remote)
+	default:
+		return nil, fmt.Errorf("unsupported engine: %s", engine)
+	}
+}
+
+func runTPCHHammerDB(cfg Config, remote *RemoteClient) (*Result, error) {
 	script, err := renderScript(tpchScript, map[string]interface{}{
 		"PGHost":      cfg.PGHost,
 		"PGPort":      cfg.PGPort,
@@ -52,24 +78,21 @@ func runTPCH(cfg Config) (*Result, error) {
 		return nil, err
 	}
 
-	scriptFile, err := os.CreateTemp("", "pgmark-tpch-*.tcl")
-	if err != nil {
+	if err := EnsureInstalledRemote(remote); err != nil {
 		return nil, err
 	}
-	defer os.Remove(scriptFile.Name())
 
-	if _, err := scriptFile.WriteString(script); err != nil {
-		return nil, err
+	if _, err := remote.Run(fmt.Sprintf("cat > /tmp/pgmark-tpch.tcl << 'PGMARKEOF'\n%s\nPGMARKEOF", script)); err != nil {
+		return nil, fmt.Errorf("failed to write script to remote server: %w", err)
 	}
-	scriptFile.Close()
 
-	output, err := runHammerDBTPCH(scriptFile.Name())
+	hammerDir := remote.RemoteBinaryDir()
+	output, err := remote.Run(fmt.Sprintf("cd %s && ./hammerdbcli tcl auto /tmp/pgmark-tpch.tcl 2>&1", hammerDir))
 	if err != nil {
 		return nil, fmt.Errorf("HammerDB TPC-H execution failed: %w", err)
 	}
 
-	result := parseTPCHResults(output, cfg)
-	return result, nil
+	return parseTPCHResults(output, cfg), nil
 }
 
 func parseTPCHResults(output string, cfg Config) *Result {
@@ -83,7 +106,6 @@ func parseTPCHResults(output string, cfg Config) *Result {
 		LatencyP99:      "N/A",
 	}
 
-	// extract query execution time if present
 	qphRe := regexp.MustCompile(`QphH@Size=(\d+\.?\d*)`)
 	if m := qphRe.FindStringSubmatch(output); len(m) > 1 {
 		if qph, err := strconv.ParseFloat(m[1], 64); err == nil {
@@ -94,19 +116,3 @@ func parseTPCHResults(output string, cfg Config) *Result {
 
 	return result
 }
-
-func runHammerDBTPCH(scriptPath string) (string, error) {
-	binary := BinaryPath()
-	cmd := exec.Command(binary, "auto", scriptPath)
-
-	var out bytes.Buffer
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	if err := cmd.Run(); err != nil {
-		return "", err
-	}
-
-	return out.String(), nil
-}
-

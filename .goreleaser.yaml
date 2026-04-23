@@ -1,0 +1,107 @@
+version: 2
+
+project_name: pgmark
+
+before:
+  hooks:
+    - go mod tidy
+    - go mod verify
+
+builds:
+  - id: pgmark
+    main: .
+    binary: pgmark
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ignore:
+      - goos: windows
+        goarch: arm64
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.Commit}}
+      - -X main.date={{.Date}}
+    env:
+      - CGO_ENABLED=0
+
+archives:
+  - id: default
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_
+      {{- if eq .Os "darwin"}}macOS{{- else}}{{ .Os }}{{- end}}_
+      {{- .Arch }}
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+      - config/pgmark.yaml
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
+      - '^chore:'
+      - Merge pull request
+      - Merge branch
+  groups:
+    - title: New Features
+      regexp: '^.*feat(\([[:word:]]+\))??!?:.+$'
+      order: 0
+    - title: Bug Fixes
+      regexp: '^.*fix(\([[:word:]]+\))??!?:.+$'
+      order: 1
+    - title: Improvements
+      order: 2
+    - title: Other Changes
+      order: 99
+
+release:
+  github:
+    owner: ahsanhadi
+    name: pgmark
+  name_template: "pgmark {{.Version}}"
+  header: |
+    ## pgmark {{.Version}}
+
+    PostgreSQL benchmarking, the right way.
+
+    ### Install
+
+    **macOS (Apple Silicon)**
+    ```bash
+    curl -L https://github.com/ahsanhadi/pgmark/releases/download/{{.Tag}}/pgmark_{{.Version}}_macOS_arm64.tar.gz | tar xz
+    ./pgmark run --benchmark tpc-c --scale 100 --duration 30m --concurrency 64 --pg-host mydb --pg-user postgres --pg-password secret
+    ```
+
+    **macOS (Intel)**
+    ```bash
+    curl -L https://github.com/ahsanhadi/pgmark/releases/download/{{.Tag}}/pgmark_{{.Version}}_macOS_amd64.tar.gz | tar xz
+    ```
+
+    **Linux (amd64)**
+    ```bash
+    curl -L https://github.com/ahsanhadi/pgmark/releases/download/{{.Tag}}/pgmark_{{.Version}}_linux_amd64.tar.gz | tar xz
+    ```
+
+    **Linux (arm64)**
+    ```bash
+    curl -L https://github.com/ahsanhadi/pgmark/releases/download/{{.Tag}}/pgmark_{{.Version}}_linux_arm64.tar.gz | tar xz
+    ```
+
+  footer: |
+    **Full Changelog**: https://github.com/ahsanhadi/pgmark/compare/{{.PreviousTag}}...{{.Tag}}
+
+    Released under the [Apache 2.0 License](https://github.com/ahsanhadi/pgmark/blob/main/LICENSE).

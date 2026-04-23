@@ -116,4 +116,3 @@ func parseTPCHResults(output string, cfg Config) *Result {
 
 	return result
 }
-

@@ -10,12 +10,12 @@ import (
 )
 
 type JSONReport struct {
-	GeneratedAt     string             `json:"generated_at"`
-	PGMarkVersion   string             `json:"pgmark_version"`
-	HammerDBVersion string             `json:"hammerdb_version"`
-	Benchmark       string             `json:"benchmark"`
-	Config          hammerdb.Config    `json:"config"`
-	Results         JSONResults        `json:"results"`
+	GeneratedAt     string          `json:"generated_at"`
+	PGMarkVersion   string          `json:"pgmark_version"`
+	HammerDBVersion string          `json:"hammerdb_version"`
+	Benchmark       string          `json:"benchmark"`
+	Config          hammerdb.Config `json:"config"`
+	Results         JSONResults     `json:"results"`
 }
 
 type JSONResults struct {

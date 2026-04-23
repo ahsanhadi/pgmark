@@ -1,0 +1,17 @@
+# binary
+pgmark
+
+# reports
+pgmark-report.json
+pgmark-report.html
+
+# config with credentials
+pgmark.yaml
+
+# go
+*.test
+*.out
+vendor/
+
+# os
+.DS_Store
